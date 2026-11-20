@@ -8,6 +8,7 @@ import os
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
@@ -223,6 +224,210 @@ def validate_backup_runtime(repo_root: Path) -> dict[str, str]:
         "rclone_conf": str(conf),
         "backup_root": backup_root,
     }
+
+
+
+SSL_REF_TRANSACTION_ARCHIVE = (
+    "method_evidence/b2_batch_transactions.tar"
+)
+
+
+def _build_ssl_ref_transaction_archive(
+    transaction_dir: Path,
+    archive_path: Path,
+) -> int:
+    """Build deterministic tar for SSL+REF batch transactions."""
+
+    transaction_dir = Path(transaction_dir)
+    archive_path = Path(archive_path)
+
+    if not transaction_dir.is_dir():
+        return 0
+
+    paths = sorted(
+        transaction_dir.rglob("*.json")
+    )
+
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise BackupRuntimeError(
+                "Invalid SSL_REF transaction evidence path: "
+                + str(path)
+            )
+
+    if not paths:
+        return 0
+
+    archive_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    if archive_path.exists():
+        archive_path.unlink()
+
+    with tarfile.open(
+        archive_path,
+        mode="w",
+        format=tarfile.USTAR_FORMAT,
+    ) as archive:
+
+        for path in paths:
+            relative = (
+                path.relative_to(transaction_dir)
+                .as_posix()
+            )
+
+            relative_path = Path(relative)
+
+            if (
+                relative_path.is_absolute()
+                or ".." in relative_path.parts
+                or relative_path.suffix != ".json"
+            ):
+                raise BackupRuntimeError(
+                    "Unsafe SSL_REF transaction archive path: "
+                    + relative
+                )
+
+            info = tarfile.TarInfo(
+                name=relative,
+            )
+
+            info.size = path.stat().st_size
+            info.mode = 0o644
+            info.mtime = 0
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+
+            with path.open("rb") as handle:
+                archive.addfile(
+                    info,
+                    fileobj=handle,
+                )
+
+    return len(paths)
+
+
+def _restore_ssl_ref_transaction_archive(
+    archive_path: Path,
+    transaction_dir: Path,
+) -> int:
+    """Restore verified SSL+REF transaction files from one tar."""
+
+    archive_path = Path(archive_path)
+    transaction_dir = Path(transaction_dir)
+
+    if not archive_path.is_file():
+        raise BackupRuntimeError(
+            "SSL_REF transaction archive missing: "
+            + str(archive_path)
+        )
+
+    if transaction_dir.exists():
+        if any(transaction_dir.iterdir()):
+            raise BackupRuntimeError(
+                "SSL_REF transaction recovery destination "
+                "is not empty: "
+                + str(transaction_dir)
+            )
+
+        transaction_dir.rmdir()
+
+    temporary_dir = transaction_dir.with_name(
+        transaction_dir.name + ".recovery_tmp"
+    )
+
+    if temporary_dir.exists():
+        shutil.rmtree(temporary_dir)
+
+    temporary_dir.mkdir(
+        parents=True,
+        exist_ok=False,
+    )
+
+    restored = 0
+    seen: set[str] = set()
+
+    try:
+        with tarfile.open(
+            archive_path,
+            mode="r",
+        ) as archive:
+
+            members = archive.getmembers()
+
+            if not members:
+                raise BackupRuntimeError(
+                    "SSL_REF transaction archive is empty."
+                )
+
+            for member in members:
+                relative = Path(member.name)
+
+                if (
+                    not member.isfile()
+                    or relative.is_absolute()
+                    or ".." in relative.parts
+                    or relative.suffix != ".json"
+                ):
+                    raise BackupRuntimeError(
+                        "Unsafe SSL_REF transaction archive member: "
+                        + member.name
+                    )
+
+                relative_text = relative.as_posix()
+
+                if relative_text in seen:
+                    raise BackupRuntimeError(
+                        "Duplicate SSL_REF transaction archive member: "
+                        + relative_text
+                    )
+
+                seen.add(relative_text)
+
+                source = archive.extractfile(member)
+
+                if source is None:
+                    raise BackupRuntimeError(
+                        "Cannot read SSL_REF transaction archive member: "
+                        + relative_text
+                    )
+
+                destination = (
+                    temporary_dir
+                    / relative
+                )
+
+                destination.parent.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
+
+                with destination.open("wb") as output:
+                    shutil.copyfileobj(
+                        source,
+                        output,
+                    )
+
+                restored += 1
+
+        os.replace(
+            temporary_dir,
+            transaction_dir,
+        )
+
+    except Exception:
+        if temporary_dir.exists():
+            shutil.rmtree(
+                temporary_dir
+            )
+
+        raise
+
+    return restored
 
 
 class ActiveBackupManager:
@@ -534,26 +739,13 @@ class ActiveBackupManager:
                 "teacher_candidate_pool.parquet",
             })
 
-            transaction_dir = (
-                self.attempt_dir
-                / "method_evidence"
-                / "b2_batch_transactions"
-            )
-
-            if transaction_dir.is_dir():
-                for path in sorted(
-                    transaction_dir.rglob(
-                        "*.json"
-                    )
-                ):
-                    if path.is_file():
-                        candidates.add(
-                            path
-                            .relative_to(
-                                self.attempt_dir
-                            )
-                            .as_posix()
-                        )
+            candidates = {
+                relative
+                for relative in candidates
+                if not relative.startswith(
+                    "method_evidence/b2_batch_transactions/"
+                )
+            }
 
         return [
             (
@@ -586,6 +778,52 @@ class ActiveBackupManager:
 
     def _remote(self, relative: str) -> str:
         return self.remote_root + "/" + relative.replace("\\", "/")
+
+    def _sync_ssl_ref_transaction_archive(self) -> None:
+        if self.namespace != "ssl_ref":
+            return
+
+        transaction_dir = (
+            self.attempt_dir
+            / "method_evidence"
+            / "b2_batch_transactions"
+        )
+
+        temp_dir = (
+            self.attempt_dir
+            / ".backup_tmp"
+        )
+
+        temp_dir.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        archive_path = (
+            temp_dir
+            / "ssl_ref_batch_transactions.tar"
+        )
+
+        count = _build_ssl_ref_transaction_archive(
+            transaction_dir,
+            archive_path,
+        )
+
+        if count == 0:
+            if archive_path.exists():
+                archive_path.unlink()
+
+            return
+
+        try:
+            self._copy_verify(
+                SSL_REF_TRANSACTION_ARCHIVE,
+                archive_path,
+            )
+        finally:
+            if archive_path.exists():
+                archive_path.unlink()
+
 
     def _copy_verify(self, relative: str, source: Path) -> dict[str, Any]:
         snapshot, size_bytes, sha256 = self._snapshot(source)
@@ -780,6 +1018,9 @@ class ActiveBackupManager:
                 self._copy_verify_logical_run_status()
                 for relative, source in self._existing_files():
                     self._copy_verify(relative, source)
+
+                self._sync_ssl_ref_transaction_archive()
+
                 self._update_recovery_point()
                 self._last_success = _utc_now()
                 self._write_verify_manifest(reason)
@@ -1228,6 +1469,28 @@ def recover_official_attempt(
                     expected_size=int(item["size_bytes"]),
                     expected_sha256=str(item["sha256"]),
                 )
+
+            transaction_archive_path = (
+                attempt_dir
+                / SSL_REF_TRANSACTION_ARCHIVE
+            )
+
+            if (
+                namespace == "ssl_ref"
+                and transaction_archive_path.is_file()
+            ):
+                transaction_dir = (
+                    attempt_dir
+                    / "method_evidence"
+                    / "b2_batch_transactions"
+                )
+
+                _restore_ssl_ref_transaction_archive(
+                    transaction_archive_path,
+                    transaction_dir,
+                )
+
+                transaction_archive_path.unlink()
 
             index_path = attempt_dir / index_rel
             latest_path = attempt_dir / latest_rel

@@ -1283,6 +1283,8 @@ def execute_ssl_ref_run(
             close_ssl_ref_run_manifest,
         )
 
+        backup.finalize()
+
         close_ssl_ref_run_manifest(
             attempt_dir=attempt_dir,
             report=report,
@@ -1294,7 +1296,10 @@ def execute_ssl_ref_run(
             "CLOSED_VERIFIED",
         )
 
-        backup.finalize()
+        backup.sync(
+            "run_completion_closed_verified",
+            raise_on_error=True,
+        )
 
         print(
             "EXPECTED_OPTIMIZER_UPDATES="
@@ -1319,7 +1324,48 @@ def execute_ssl_ref_run(
             "TECHNICAL_FAILURE",
         )
 
-        if backup is not None:
+        failure_manifest_ready = True
+
+        attempt_manifest_path = (
+            attempt_dir
+            / "run_manifest.json"
+        )
+
+        if attempt_manifest_path.is_file():
+            try:
+                attempt_manifest = json.loads(
+                    attempt_manifest_path.read_text(
+                        encoding="utf-8"
+                    )
+                )
+
+                if (
+                    attempt_manifest.get(
+                        "training_status"
+                    )
+                    == "CLOSED_VERIFIED"
+                ):
+                    attempt_manifest[
+                        "training_status"
+                    ] = "TECHNICAL_FAILURE"
+
+                    attempt_manifest.pop(
+                        "closure",
+                        None,
+                    )
+
+                    _write_json_atomic(
+                        attempt_manifest_path,
+                        attempt_manifest,
+                    )
+
+            except Exception:
+                failure_manifest_ready = False
+
+        if (
+            backup is not None
+            and failure_manifest_ready
+        ):
             try:
                 backup.record_failure_state()
             except Exception:
