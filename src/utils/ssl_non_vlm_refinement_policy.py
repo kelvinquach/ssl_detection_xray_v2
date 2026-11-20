@@ -1,4 +1,4 @@
-﻿"""Threshold calculations for semi-supervised learning with non-VLM refinement.
+"""Threshold calculations for semi-supervised learning with non-VLM refinement.
 
 SSL + REF means:
 Semi-Supervised Learning with non-VLM pseudo-label refinement.
@@ -75,6 +75,7 @@ def linear_quantile(
 def adaptive_class_threshold(
     previous_committed_scores: Sequence[float],
     *,
+    labeled_positive_image_support: int,
     global_threshold: float = 0.90,
     minimum_threshold: float = 0.70,
     maximum_threshold: float = 0.90,
@@ -82,13 +83,17 @@ def adaptive_class_threshold(
     target_quantile: float = 0.80,
     minimum_history_size: int = 32,
 ) -> float:
-    """Calculate the class-specific pseudo-label confidence threshold.
+    """Calculate the locked class-specific SSL + REF threshold.
 
-    ``previous_committed_scores`` contains Teacher confidence scores from
-    earlier optimizer updates that were successfully executed.
+    ``previous_committed_scores`` is the FIFO Teacher-confidence history
+    from earlier successfully committed optimizer updates.
 
-    Scores from the current training batch must not be included when
-    calculating the threshold for that same batch.
+    ``labeled_positive_image_support`` is the number of labeled training
+    images in the current label budget that contain at least one ground-
+    truth bounding box for this class.
+
+    The FIFO determines the historical quantile only. It must never be
+    used as the support term in the shrinkage weight.
     """
     committed_scores = [
         float(score)
@@ -111,6 +116,15 @@ def adaptive_class_threshold(
             "previous_committed_scores must be between 0 and 1"
         )
 
+    if (
+        isinstance(labeled_positive_image_support, bool)
+        or not isinstance(labeled_positive_image_support, int)
+        or labeled_positive_image_support < 0
+    ):
+        raise ValueError(
+            "labeled_positive_image_support must be a non-negative integer"
+        )
+
     threshold_parameters = (
         global_threshold,
         minimum_threshold,
@@ -119,7 +133,7 @@ def adaptive_class_threshold(
     )
 
     if any(
-        not isfinite(value)
+        not isfinite(float(value))
         for value in threshold_parameters
     ):
         raise ValueError(
@@ -146,14 +160,14 @@ def adaptive_class_threshold(
             "minimum_threshold must not exceed maximum_threshold"
         )
 
-    if not 0.0 <= target_quantile <= 1.0:
-        raise ValueError(
-            "target_quantile must be between 0 and 1"
-        )
-
     if shrinkage_strength <= 0:
         raise ValueError(
             "shrinkage_strength must be positive"
+        )
+
+    if not 0.0 <= target_quantile <= 1.0:
+        raise ValueError(
+            "target_quantile must be between 0 and 1"
         )
 
     if minimum_history_size <= 0:
@@ -161,9 +175,7 @@ def adaptive_class_threshold(
             "minimum_history_size must be positive"
         )
 
-    history_size = len(
-        committed_scores
-    )
+    history_size = len(committed_scores)
 
     if history_size >= minimum_history_size:
         history_quantile = linear_quantile(
@@ -173,19 +185,19 @@ def adaptive_class_threshold(
     else:
         history_quantile = global_threshold
 
-    history_weight = (
-        history_size
+    support_weight = (
+        labeled_positive_image_support
         / (
-            history_size
+            labeled_positive_image_support
             + shrinkage_strength
         )
     )
 
     threshold = (
-        history_weight
+        support_weight
         * history_quantile
         + (
-            1.0 - history_weight
+            1.0 - support_weight
         )
         * global_threshold
     )

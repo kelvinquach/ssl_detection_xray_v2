@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """G5.1 Metric/Output Contract Preflight Validator.
 
 Scientific scope:
@@ -103,6 +103,7 @@ B2_REFERENCE_FIELDS = [
     "initial_keep", "adaptive_tau", "branch_H_or_U", "K_c", "q_c", "b2_selected",
     "b2_slot_id", "selection_source", "is_mined", "classification_weight_multiplier",
     "image_cap_state", "global_cap_state", "fifo_hash_before", "fifo_hash_after",
+    "validation_manifest_sha256", "validation_image_id",
 ]
 
 TEACHER_CANDIDATE_FIELDS = [

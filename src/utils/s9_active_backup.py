@@ -130,7 +130,22 @@ def _run(args: list[str], description: str) -> subprocess.CompletedProcess[str]:
 def validate_backup_runtime(repo_root: Path) -> dict[str, str]:
     """Require post-S1 backup evidence plus live Drive accessibility."""
     repo_root = Path(repo_root).resolve()
-    paths = [repo_root / STORAGE_ENV, repo_root / CHECKSUM_ENV, repo_root / RESTORE_ENV]
+
+    # Canonical Vast runtime/backup evidence is stored at:
+    # /workspace/ssod/artifacts/preflight/environment
+    # while the git repository is:
+    # /workspace/ssod/project
+    ssod_root = (
+        repo_root.parent
+        if repo_root.name == "project"
+        else repo_root
+    )
+
+    paths = [
+        ssod_root / STORAGE_ENV,
+        ssod_root / CHECKSUM_ENV,
+        ssod_root / RESTORE_ENV,
+    ]
     missing = [str(path) for path in paths if not path.is_file()]
     if missing:
         raise BackupRuntimeError(
@@ -213,19 +228,30 @@ def validate_backup_runtime(repo_root: Path) -> dict[str, str]:
 class ActiveBackupManager:
     """Periodic 15-minute and event-triggered per-attempt backup manager."""
 
-    def __init__(self, repo_root: Path, attempt_dir: Path) -> None:
+    def __init__(
+        self,
+        repo_root: Path,
+        attempt_dir: Path,
+        namespace: str = "official",
+    ) -> None:
         self.repo_root = Path(repo_root).resolve()
         self.attempt_dir = Path(attempt_dir).resolve()
+        self.namespace = str(namespace).strip()
+
+        if self.namespace not in {"official", "ssl_ref"}:
+            raise BackupRuntimeError(
+                f"Unsupported backup namespace: {self.namespace!r}"
+            )
         try:
             relative = self.attempt_dir.relative_to(self.repo_root)
         except ValueError as exc:
             raise BackupRuntimeError("attempt_dir must be inside repo_root.") from exc
 
-        prefix = Path("artifacts/runs/official")
+        prefix = Path("artifacts/runs") / self.namespace
         if relative.parts[: len(prefix.parts)] != prefix.parts:
-            raise BackupRuntimeError("Active backup requires an official attempt path.")
+            raise BackupRuntimeError("Active backup attempt path does not match requested namespace.")
         if len(relative.parts) != len(prefix.parts) + 2:
-            raise BackupRuntimeError("Official attempt path must end in run_id/attempt_id.")
+            raise BackupRuntimeError("Backup attempt path must end in run_id/attempt_id.")
 
         self.run_id = relative.parts[-2]
         self.attempt_id = relative.parts[-1]
@@ -468,12 +494,80 @@ class ActiveBackupManager:
         return result
 
     def _existing_files(self) -> list[tuple[str, Path]]:
-        candidates = set(BASE_PATHS) | self._required_from_artifact_manifest()
-        candidates.discard("backup_sync_manifest.json")
+        candidates = (
+            set(BASE_PATHS)
+            | self._required_from_artifact_manifest()
+        )
+
+        candidates.discard(
+            "backup_sync_manifest.json"
+        )
+
+        # SSL + REF adds transactional method evidence that is required
+        # for exact audit and same-attempt recovery. Do not change the
+        # Official or S9.11 ablation discovery semantics.
+        if (
+            getattr(
+                self,
+                "namespace",
+                "official",
+            )
+            == "ssl_ref"
+        ):
+            candidates.update({
+                "method_evidence/"
+                "b2_training_batch_audit.jsonl",
+
+                "method_evidence/"
+                "b2_online_candidate_evidence.jsonl",
+
+                "method_evidence/"
+                "b2_final_training_fifo.json",
+
+                "method_evidence/"
+                "online_training_evidence_closure.json",
+
+                "method_evidence/"
+                "b2_reference_selection.parquet",
+
+                "method_evidence/"
+                "teacher_candidate_pool.parquet",
+            })
+
+            transaction_dir = (
+                self.attempt_dir
+                / "method_evidence"
+                / "b2_batch_transactions"
+            )
+
+            if transaction_dir.is_dir():
+                for path in sorted(
+                    transaction_dir.rglob(
+                        "*.json"
+                    )
+                ):
+                    if path.is_file():
+                        candidates.add(
+                            path
+                            .relative_to(
+                                self.attempt_dir
+                            )
+                            .as_posix()
+                        )
+
         return [
-            (rel, self.attempt_dir / rel)
-            for rel in sorted(candidates)
-            if (self.attempt_dir / rel).is_file()
+            (
+                relative,
+                self.attempt_dir
+                / relative,
+            )
+            for relative in sorted(
+                candidates
+            )
+            if (
+                self.attempt_dir
+                / relative
+            ).is_file()
         ]
 
     def _snapshot(self, source: Path) -> tuple[Path, int, str]:
@@ -768,7 +862,7 @@ class ActiveBackupManager:
     def start(self) -> None:
         if self._thread is not None:
             raise BackupRuntimeError("Active backup worker already started.")
-        self.sync("official_attempt_start", raise_on_error=True)
+        self.sync(f"{self.namespace}_attempt_start", raise_on_error=True)
         self._last_periodic = time.monotonic()
         self._thread = threading.Thread(
             target=self._loop,
@@ -889,11 +983,19 @@ def recover_official_attempt(
     repo_root: Path,
     run_id: str,
     attempt_id: str,
+    namespace: str = "official",
 ) -> dict[str, Any]:
-    """Rehydrate one same-attempt official run from verified durable backup."""
+    """Rehydrate one same-attempt run from verified durable backup."""
     repo_root = Path(repo_root).resolve()
     run_id = str(run_id).strip()
     attempt_id = str(attempt_id).strip()
+    namespace = str(namespace).strip()
+
+    if namespace not in {"official", "ssl_ref"}:
+        raise BackupRuntimeError(
+            f"Unsupported recovery namespace: {namespace!r}"
+        )
+
     if not run_id or not attempt_id:
         raise BackupRuntimeError("run_id and attempt_id are required.")
 
@@ -901,7 +1003,7 @@ def recover_official_attempt(
         repo_root
         / "artifacts"
         / "runs"
-        / "official"
+        / namespace
         / run_id
         / attempt_id
     ).resolve()
@@ -920,7 +1022,7 @@ def recover_official_attempt(
 
     runtime = validate_backup_runtime(repo_root)
     relative_attempt = (
-        Path("artifacts/runs/official") / run_id / attempt_id
+        Path("artifacts/runs") / namespace / run_id / attempt_id
     )
     remote_root = (
         runtime["backup_root"]
@@ -1010,7 +1112,7 @@ def recover_official_attempt(
             repo_root
             / "artifacts"
             / "runs"
-            / "official"
+            / namespace
             / run_id
             / "logical_run_status.json"
         )
