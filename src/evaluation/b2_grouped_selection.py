@@ -4,7 +4,7 @@ The caller supplies extracted images, FIFO history and group size.
 This module does not run Teacher inference or authorize evaluation.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from src.evaluation.b2_logical_batch_grouping import (
     group_b2_validation_images,
@@ -19,6 +19,7 @@ def select_b2_grouped_validation_candidates(
     images,
     run_id: str,
     committed_history: Mapping,
+    labeled_positive_image_support: Sequence[int],
     group_size: int,
 ):
     """Select candidates once per logical group."""
@@ -41,6 +42,9 @@ def select_b2_grouped_validation_candidates(
             logical_batch_id=group["logical_batch_id"],
             candidate_records=original_records,
             committed_history=committed_history,
+            labeled_positive_image_support=(
+                labeled_positive_image_support
+            ),
         )
 
         if len(decisions) != len(original_records):

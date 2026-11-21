@@ -22,7 +22,7 @@ def c(image_id, index, class_id, score, reg_unc=0.01):
 
 def test_batch_audit_counts_and_fifo_transaction():
     candidates = [
-        # class 0: 4 H => K=1; two U => one class-cap exclusion.
+        # class 0: 4 H => K=2; both U candidates are M2 proposals.
         c(1, 0, 0, 0.99),
         c(2, 0, 0, 0.98),
         c(3, 0, 0, 0.97),
@@ -46,6 +46,7 @@ def test_batch_audit_counts_and_fifo_transaction():
     decisions = select_refined_classification_candidates(
         candidates,
         history,
+        [1] * 14,
     )
 
     audit = build_b2_selection_batch_audit(
@@ -58,17 +59,17 @@ def test_batch_audit_counts_and_fifo_transaction():
     assert audit["n_H"] == 4
     assert audit["n_U"] == 4
 
-    assert audit["K_c"]["0"] == 1
+    assert audit["K_c"]["0"] == 2
     assert audit["K_c"]["1"] == 1
     assert audit["K_c"]["2"] == 1
 
-    assert audit["q_c"]["0"] == 1
-    assert audit["q_c"]["1"] == 1
+    assert audit["q_c"]["0"] == 2
+    assert audit["q_c"]["1"] == 0
     assert audit["q_c"]["2"] == 0
 
-    assert audit["n_M2_pre_global_cap"] == 1
-    assert audit["n_M2_final"] == 1
-    assert audit["n_Z2"] == 1
+    assert audit["n_M2_pre_global_cap"] == 2
+    assert audit["n_M2_final"] == 2
+    assert audit["n_Z2"] == 0
 
     assert (
         audit[
@@ -84,8 +85,8 @@ def test_batch_audit_counts_and_fifo_transaction():
     )
 
     assert audit["image_cap_hits"] == 1
-    assert audit["global_cap_hits"] == 0
-    assert audit["class_cap_hits"] == 1
+    assert audit["global_cap_hits"] == 1
+    assert audit["class_cap_hits"] == 0
 
     after = {
         class_id: ()

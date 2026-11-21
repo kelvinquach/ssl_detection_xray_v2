@@ -20,6 +20,7 @@ def select_b2_offline_candidate_batch(
     logical_batch_id: int,
     candidate_records: Sequence[Mapping[str, object]],
     committed_history: Mapping[int, Sequence[float]],
+    labeled_positive_image_support: Sequence[int],
 ) -> list[dict]:
     """Apply the exact training selection function to one fixed batch."""
 
@@ -72,6 +73,7 @@ def select_b2_offline_candidate_batch(
     decisions = select_refined_classification_candidates(
         candidates,
         committed_history,
+        labeled_positive_image_support,
     )
 
     output = []

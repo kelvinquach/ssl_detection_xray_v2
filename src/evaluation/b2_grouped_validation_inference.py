@@ -115,10 +115,24 @@ def run_b2_grouped_validation_inference(
             "B2_GROUPED_INFERENCE_INCOMPLETE_IMAGE_COVERAGE"
         )
 
+    labeled_positive_image_support = getattr(
+        model,
+        "_ssl_ref_labeled_positive_image_support",
+        None,
+    )
+
+    if labeled_positive_image_support is None:
+        raise RuntimeError(
+            "B2_GROUPED_INFERENCE_LABELED_SUPPORT_MISSING"
+        )
+
     grouped = select_b2_grouped_validation_candidates(
         images=extracted_images,
         run_id=run_id,
         committed_history=committed_history,
+        labeled_positive_image_support=(
+            labeled_positive_image_support
+        ),
         group_size=logical_group_size,
     )
 

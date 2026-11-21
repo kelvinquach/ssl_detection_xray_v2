@@ -60,11 +60,25 @@ def process_b2_offline_batch(
 
             records.append(candidate)
 
+    labeled_positive_image_support = getattr(
+        model,
+        "_ssl_ref_labeled_positive_image_support",
+        None,
+    )
+
+    if labeled_positive_image_support is None:
+        raise RuntimeError(
+            "B2_OFFLINE_LABELED_SUPPORT_MISSING"
+        )
+
     decisions = select_b2_offline_candidate_batch(
         run_id=run_id,
         logical_batch_id=logical_batch_id,
         candidate_records=records,
         committed_history=committed_history,
+        labeled_positive_image_support=(
+            labeled_positive_image_support
+        ),
     )
 
     candidate_lookup = {

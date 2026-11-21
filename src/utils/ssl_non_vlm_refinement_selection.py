@@ -130,7 +130,7 @@ def select_refined_classification_candidates(
             high_ids.add(candidate.stable_id)
 
         if high:
-            k = min(2, floor(0.25 * len(high)))
+            k = min(2, floor(0.50 * len(high)))
             class_quota[class_id] = int(k)
 
             if k > 0:

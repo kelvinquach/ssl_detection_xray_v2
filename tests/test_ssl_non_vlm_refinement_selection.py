@@ -91,11 +91,19 @@ class TestSSLNonVLMRefinementSelection(unittest.TestCase):
         )
 
         mined = [x for x in result if x.is_mined]
-        self.assertEqual(len(mined), 1)
-        self.assertEqual(mined[0].candidate.native_candidate_index, 4)
+        self.assertEqual(len(mined), 2)
         self.assertEqual(
-            mined[0].classification_weight_multiplier,
-            0.5,
+            [
+                x.candidate.native_candidate_index
+                for x in mined
+            ],
+            [4, 5],
+        )
+        self.assertTrue(
+            all(
+                x.classification_weight_multiplier == 0.5
+                for x in mined
+            )
         )
 
     def test_fallback_when_no_high_candidate(self):
