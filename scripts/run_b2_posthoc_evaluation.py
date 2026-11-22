@@ -657,10 +657,37 @@ def materialize_last_branch(ctx):
         enriched.append(item)
 
     if not enriched:
-        raise RuntimeError(
-            "B2_POSTHOC_ZERO_CANDIDATE_POOL_"
-            "REQUIRES_EMPTY_PARQUET_POLICY"
-        )
+        teacher_schema = pa.schema([
+            ("protocol_version", pa.string()),
+            ("run_id", pa.string()),
+            ("architecture", pa.string()),
+            ("budget", pa.string()),
+            ("training_seed", pa.int64()),
+            ("checkpoint_role", pa.string()),
+            ("checkpoint_sha256", pa.string()),
+            ("validation_role", pa.string()),
+            ("logical_batch_id", pa.int64()),
+            ("image_id", pa.int64()),
+            ("native_candidate_index", pa.int64()),
+            ("candidate_id", pa.string()),
+            ("bbox_original_xyxy", pa.list_(pa.float64())),
+            ("bbox_teacher_xyxy", pa.list_(pa.float64())),
+            ("class_id", pa.int64()),
+            ("class_name", pa.string()),
+            ("teacher_score", pa.float64()),
+            ("reg_unc", pa.float64()),
+            ("initial_keep", pa.bool_()),
+            ("adaptive_tau", pa.float64()),
+            ("branch_H_or_U", pa.string()),
+            ("K_c", pa.int64()),
+            ("q_c", pa.int64()),
+            ("b2_selected", pa.bool_()),
+            ("b2_slot_id", pa.string()),
+            ("image_cap_state", pa.string()),
+            ("global_cap_state", pa.string()),
+            ("fifo_hash_before", pa.string()),
+            ("fifo_hash_after", pa.string()),
+        ])
 
     method_dir = (
         ctx["attempt"] / "method_evidence"
@@ -688,9 +715,11 @@ def materialize_last_branch(ctx):
         for row in enriched
     ]
 
-    teacher_table = pa.Table.from_pylist(
-        teacher_rows
-    ).select(TEACHER_FIELDS)
+    teacher_table = (
+        pa.Table.from_pylist(teacher_rows).select(TEACHER_FIELDS)
+        if teacher_rows
+        else pa.Table.from_pylist([], schema=teacher_schema)
+    )
 
     teacher_tmp = teacher_path.with_name(
         teacher_path.name + ".tmp"

@@ -144,14 +144,51 @@ def main():
 
             rows.append({key: row[key] for key in FIELDS})
 
-    if not rows:
-        raise ValueError("NO_OFFLINE_CANDIDATE_RECORDS")
-
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_path.with_name(output_path.name + ".tmp")
 
-    table = pa.Table.from_pylist(rows)
-    table = table.select(list(FIELDS))
+    schema = pa.schema([
+        ("protocol_version", pa.string()),
+        ("run_id", pa.string()),
+        ("architecture", pa.string()),
+        ("budget", pa.string()),
+        ("training_seed", pa.int64()),
+        ("checkpoint_role", pa.string()),
+        ("checkpoint_sha256", pa.string()),
+        ("validation_role", pa.string()),
+        ("logical_batch_id", pa.int64()),
+        ("image_id", pa.int64()),
+        ("native_candidate_index", pa.int64()),
+        ("candidate_id", pa.string()),
+        ("bbox_original_xyxy", pa.list_(pa.float64())),
+        ("bbox_teacher_xyxy", pa.list_(pa.float64())),
+        ("class_id", pa.int64()),
+        ("class_name", pa.string()),
+        ("teacher_score", pa.float64()),
+        ("reg_unc", pa.float64()),
+        ("initial_keep", pa.bool_()),
+        ("adaptive_tau", pa.float64()),
+        ("branch_H_or_U", pa.string()),
+        ("K_c", pa.int64()),
+        ("q_c", pa.int64()),
+        ("b2_selected", pa.bool_()),
+        ("b2_slot_id", pa.string()),
+        ("selection_source", pa.string()),
+        ("is_mined", pa.bool_()),
+        ("classification_weight_multiplier", pa.float64()),
+        ("image_cap_state", pa.string()),
+        ("global_cap_state", pa.string()),
+        ("fifo_hash_before", pa.string()),
+        ("fifo_hash_after", pa.string()),
+        ("validation_manifest_sha256", pa.string()),
+        ("validation_image_id", pa.int64()),
+    ])
+
+    table = (
+        pa.Table.from_pylist(rows).select(list(FIELDS))
+        if rows
+        else pa.Table.from_pylist([], schema=schema)
+    )
     pq.write_table(table, temporary, compression="zstd")
     temporary.replace(output_path)
 
