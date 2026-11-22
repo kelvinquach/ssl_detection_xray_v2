@@ -1009,14 +1009,19 @@ def materialize_best_branch(ctx):
                 raw_batch
             )
 
+            metric_samples = [
+                sample.to_dict()
+                for sample in samples
+            ]
+
             protocol_metric.process(
                 raw_batch,
-                samples,
+                metric_samples,
             )
 
             operating_metric.process(
                 raw_batch,
-                samples,
+                metric_samples,
             )
 
             for sample in samples:
