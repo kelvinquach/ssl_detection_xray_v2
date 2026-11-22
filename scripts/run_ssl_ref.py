@@ -10,6 +10,7 @@ Current stage:
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1307,6 +1308,35 @@ def execute_ssl_ref_run(
             attempt_id,
             "CLOSED_VERIFIED",
         )
+
+        if not technical_canary:
+            posthoc_command = [
+                sys.executable,
+                str(
+                    ROOT
+                    / "scripts"
+                    / "run_b2_posthoc_evaluation.py"
+                ),
+                "--run-id",
+                target["run_id"],
+                "--execute",
+            ]
+
+            print(
+                "B2_POSTHOC_INTEGRATION=START "
+                f"run_id={target['run_id']}"
+            )
+
+            subprocess.run(
+                posthoc_command,
+                cwd=ROOT,
+                check=True,
+            )
+
+            print(
+                "B2_POSTHOC_INTEGRATION=PASS "
+                f"run_id={target['run_id']}"
+            )
 
         backup.sync(
             "run_completion_closed_verified",
