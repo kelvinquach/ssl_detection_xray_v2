@@ -243,6 +243,7 @@ class OperatingPointMetric(BaseMetric):
 
         return {
             "Recall_tau_eval": float(recall),
+            "FP_total": int(fp_total),
             "FP_per_image": float(fp_per_image),
             "FP_per_negative": float(fp_per_negative),
             "negative_image_FAR": float(negative_image_far),
