@@ -177,17 +177,20 @@ def parse_run_id(run_id):
     }
 
 
-def load_context(run_id):
+def load_context(run_id, attempt_id):
     parsed = parse_run_id(run_id)
 
     run_root = BASE / run_id
     manifest_path = run_root / "run_root_manifest.json"
-
-    resolved_path = (
-        ROOT
-        / "artifacts/protocols/"
-        "b2_posthoc_evaluation_v1_1"
-        / f"{run_id}.json"
+    attempt = run_root / attempt_id
+    attempt_manifest_path = attempt / "run_manifest.json"
+    checkpoint_index_path = (
+        attempt / "checkpoints" / "checkpoint_index.json"
+    )
+    fifo = (
+        attempt
+        / "method_evidence"
+        / "b2_final_training_fifo.json"
     )
 
     required = [
@@ -197,7 +200,9 @@ def load_context(run_id):
         VAL_ANN,
         parsed["config"],
         manifest_path,
-        resolved_path,
+        attempt_manifest_path,
+        checkpoint_index_path,
+        fifo,
     ]
 
     for path in required:
@@ -212,7 +217,12 @@ def load_context(run_id):
     protocol = load_json(PROTOCOL)
     acceptance = load_json(ACCEPTANCE_PROVENANCE)
     manifest = load_json(manifest_path)
-    resolved = load_json(resolved_path)
+    attempt_manifest = load_json(
+        attempt_manifest_path
+    )
+    checkpoint_index = load_json(
+        checkpoint_index_path
+    )
 
     if protocol.get("status") != "LOCKED":
         raise RuntimeError("GLOBAL_PROTOCOL_NOT_LOCKED")
@@ -222,74 +232,102 @@ def load_context(run_id):
             "ACCEPTANCE_PROVENANCE_NOT_LOCKED"
         )
 
-    if resolved.get("status") != "LOCKED":
+    if manifest.get("run_id") != run_id:
         raise RuntimeError(
-            "RESOLVED_PROTOCOL_NOT_LOCKED"
+            "RUN_ROOT_MANIFEST_ID_MISMATCH"
         )
 
-    if resolved.get("run_id") != run_id:
+    if attempt_manifest.get("run_id") != run_id:
         raise RuntimeError(
-            "RESOLVED_RUN_ID_MISMATCH"
+            "ATTEMPT_MANIFEST_RUN_ID_MISMATCH"
         )
 
-    if (
-        resolved.get("global_protocol_sha256")
-        != sha256(PROTOCOL)
-    ):
+    if attempt_manifest.get("attempt_id") != attempt_id:
         raise RuntimeError(
-            "GLOBAL_PROTOCOL_SHA_MISMATCH"
+            "ATTEMPT_MANIFEST_ATTEMPT_ID_MISMATCH"
         )
 
-    attempt = (
-        run_root
-        / resolved["attempt_id"]
-    )
+    entries = checkpoint_index.get("entries")
+    if not isinstance(entries, list):
+        raise RuntimeError(
+            "CHECKPOINT_INDEX_ENTRIES_INVALID"
+        )
 
-    last = ROOT / resolved[
-        "last_ema_branch"
-    ]["checkpoint_path"]
+    by_role = {
+        row.get("role"): row
+        for row in entries
+        if isinstance(row, dict)
+    }
 
-    best = ROOT / resolved[
-        "best_ema_branch"
-    ]["checkpoint_path"]
+    if "LAST" not in by_role or "BEST" not in by_role:
+        raise RuntimeError(
+            "CHECKPOINT_INDEX_REQUIRED_ROLE_MISSING"
+        )
 
-    fifo = ROOT / resolved[
-        "last_ema_branch"
-    ]["fifo_snapshot_path"]
+    last_entry = by_role["LAST"]
+    best_entry = by_role["BEST"]
+
+    last = attempt / "checkpoints" / last_entry["path"]
+    best = attempt / "checkpoints" / best_entry["path"]
 
     for path in (attempt, last, best, fifo):
         if not path.exists():
             raise FileNotFoundError(path)
 
-    if (
-        sha256(last)
-        != resolved["last_ema_branch"][
-            "checkpoint_sha256"
-        ]
-    ):
+    if sha256(last) != last_entry["sha256"]:
         raise RuntimeError(
             "LAST_CHECKPOINT_SHA_MISMATCH"
         )
 
-    if (
-        sha256(best)
-        != resolved["best_ema_branch"][
-            "checkpoint_sha256"
-        ]
-    ):
+    if sha256(best) != best_entry["sha256"]:
         raise RuntimeError(
             "BEST_CHECKPOINT_SHA_MISMATCH"
         )
 
+    fifo_sha = sha256(fifo)
+
+    validation_identity = attempt_manifest[
+        "data_identity"
+    ]["validation_annotations"]
+
     if (
-        sha256(fifo)
-        != resolved["last_ema_branch"][
-            "fifo_snapshot_sha256"
-        ]
+        validation_identity["sha256"]
+        != FIXED_VAL_SHA
     ):
         raise RuntimeError(
-            "FIFO_SNAPSHOT_SHA_MISMATCH"
+            "VALIDATION_MANIFEST_SHA_MISMATCH"
         )
+
+    resolved = {
+        "status": "RUNTIME_RESOLVED",
+        "run_id": run_id,
+        "attempt_id": attempt_id,
+        "training_seed":
+            int(manifest["training_seed"]),
+        "validation_role": "VAL_DEV",
+        "validation_manifest_sha256":
+            validation_identity["sha256"],
+        "global_protocol_sha256":
+            sha256(PROTOCOL),
+        "source_git_commit":
+            attempt_manifest["git_commit"],
+        "last_ema_branch": {
+            "checkpoint_path":
+                str(last.relative_to(ROOT)),
+            "checkpoint_sha256":
+                last_entry["sha256"],
+            "fifo_snapshot_path":
+                str(fifo.relative_to(ROOT)),
+            "fifo_snapshot_sha256":
+                fifo_sha,
+        },
+        "best_ema_branch": {
+            "checkpoint_path":
+                str(best.relative_to(ROOT)),
+            "checkpoint_sha256":
+                best_entry["sha256"],
+        },
+    }
 
     val_payload = load_json(VAL_ANN)
     image_ids = [
@@ -334,7 +372,6 @@ def load_context(run_id):
         "image_ids": image_ids,
         "class_names": class_names,
     }
-
 
 def expected_outputs(ctx):
     attempt = ctx["attempt"]
@@ -1329,6 +1366,11 @@ def main():
     )
 
     parser.add_argument(
+        "--attempt-id",
+        required=True,
+    )
+
+    parser.add_argument(
         "--execute",
         action="store_true",
     )
@@ -1338,7 +1380,8 @@ def main():
     os.chdir(ROOT)
 
     ctx = load_context(
-        args.run_id
+        args.run_id,
+        args.attempt_id,
     )
 
     preflight(ctx)

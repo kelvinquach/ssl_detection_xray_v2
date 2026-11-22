@@ -1319,6 +1319,8 @@ def execute_ssl_ref_run(
                 ),
                 "--run-id",
                 target["run_id"],
+                "--attempt-id",
+                attempt_id,
                 "--execute",
             ]
 
