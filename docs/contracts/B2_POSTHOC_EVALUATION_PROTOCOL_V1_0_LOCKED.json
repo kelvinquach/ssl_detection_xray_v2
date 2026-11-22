@@ -1,0 +1,73 @@
+{
+  "amendment_reason": "Materialize previously missing B2 validation candidate, Q_pseudo and retained prediction artifacts without retraining.",
+  "checkpoint_policy": {
+    "role": "LAST_EMA_TEACHER",
+    "selection_during_posthoc": false
+  },
+  "fifo_policy": {
+    "artifact": "method_evidence/b2_final_training_fifo.json",
+    "cross_run_fifo_reuse": false,
+    "mode": "READ_ONLY_FROZEN",
+    "mutation_allowed": false,
+    "source": "PER_RUN_FINAL_TRAINING_FIFO_SNAPSHOT"
+  },
+  "inference_policy": {
+    "inference_batch_size": 1,
+    "model_mode": "EVAL",
+    "rng_isolation": true,
+    "rng_purpose": "REPRODUCIBILITY_ONLY_NOT_TUNING",
+    "rng_seed_policy": "USE_RUN_TRAINING_SEED",
+    "teacher_role": "EMA_TEACHER"
+  },
+  "lock_type": "CONTROLLED_AMENDMENT",
+  "prohibitions": [
+    "NO_TRAINING",
+    "NO_CHECKPOINT_SELECTION",
+    "NO_FIFO_UPDATE",
+    "NO_TEST_ACCESS",
+    "NO_PROMPT_OR_THRESHOLD_TUNING",
+    "NO_USE_OF_ONLINE_TRAINING_CANDIDATES_AS_OFFLINE_REFERENCE"
+  ],
+  "protocol_id": "B2_POSTHOC_EVALUATION_PROTOCOL_V1_0",
+  "protocol_role": "B2_POSTHOC_VALIDATION_EVALUATION",
+  "required_posthoc_outputs": [
+    "pseudo/qpseudo_validation.json",
+    "pseudo/qpseudo_classwise.csv",
+    "pseudo/val_last_teacher_predictions.json",
+    "method_evidence/teacher_candidate_pool.parquet",
+    "method_evidence/b2_reference_selection.parquet",
+    "evaluation/validation/detector_predictions.json"
+  ],
+  "schema_version": "1.0.0",
+  "scientific_algorithm_change": false,
+  "selection_policy": {
+    "fifo_mutation": false,
+    "group_size_basis": "PARITY_WITH_EFFECTIVE_UNLABELED_BATCH_4",
+    "group_size_status": "CONTROLLED_AMENDMENT",
+    "logical_group_size": 4,
+    "logical_grouping_rule": "CONSECUTIVE_FIXED_VALIDATION_ORDER",
+    "selection_randomness": "NONE",
+    "selector": "EXISTING_B2_LOCKED_SELECTION_FUNCTION"
+  },
+  "source_git_commit": "af64e8104c7d16514b78d5c64a2b4bb06042b4ee",
+  "status": "LOCKED",
+  "test_access_authorized": false,
+  "test_access_permitted": false,
+  "training_reexecution_required": false,
+  "validation_batch_policy": {
+    "fifo": "FROZEN_PER_RUN_FINAL_TRAINING_FIFO",
+    "final_partial_group": "ALLOWED",
+    "grouping": "CONSECUTIVE_IMAGES_IN_FIXED_VALIDATION_ORDER",
+    "selection_logical_group_size": 4,
+    "teacher_inference_batch_size": 1
+  },
+  "validation_policy": {
+    "annotation_file": "data/processed/coco/instances_val.json",
+    "current_scope_seed_index": "S01",
+    "current_validation_role": "VAL_DEV",
+    "dataset": "VinDr-CXR_FIXED_VALIDATION",
+    "image_order": "COCO_IMAGES_ARRAY_ORDER_FIXED",
+    "validation_image_count": 734,
+    "validation_manifest_sha256": "33064f47ba690be13e9d418d8ec5d4a6a2bec8482c24ea3eadf83fb33d01762a"
+  }
+}
