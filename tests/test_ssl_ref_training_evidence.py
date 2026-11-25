@@ -479,7 +479,7 @@ class TestSSLRefTrainingEvidence(
                 ssl_ref_paths,
             )
 
-            self.assertIn(
+            self.assertNotIn(
                 "method_evidence/"
                 "b2_batch_transactions/"
                 "batch_00000000.json",

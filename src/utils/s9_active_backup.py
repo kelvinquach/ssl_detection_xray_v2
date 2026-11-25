@@ -737,6 +737,9 @@ class ActiveBackupManager:
 
                 "method_evidence/"
                 "teacher_candidate_pool.parquet",
+
+                "evaluation/validation/best_teacher_predictions.json",
+                "evaluation/validation/operating_point_metrics.json",
             })
 
             candidates = {
