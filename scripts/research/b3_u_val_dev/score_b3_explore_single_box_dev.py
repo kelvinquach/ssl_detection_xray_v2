@@ -69,8 +69,9 @@ def main():
     require(all(obj["role"] == "VAL_DEV" for obj in (plan, phase, panel, oracle))
             and all(obj["gt_read"] is False and obj["final_test_firewall"] == "CLOSED"
                     for obj in (plan, phase, panel))
-            and plan["panel_sha256"] == phase["panel_sha256"] == PANEL_SHA
-            and panel["source_sha256"] == ORACLE_SHA and phase["plan_sha256"] == PLAN_SHA
+            # The logit report binds the request plan, which binds the panel.
+            and phase["plan_sha256"] == PLAN_SHA and plan["panel_sha256"] == PANEL_SHA
+            and panel["source_sha256"] == ORACLE_SHA
             and panel["roster_sha256"] == oracle["roster_sha256"] == plan["roster_sha256"] == ROSTER_SHA
             and panel["b2_all_off_parent_sha256"] == oracle["all_off_parent_sha256"]
             and phase["prior_attempts"] == 836 and phase["total_attempts"] == 324,
