@@ -1,0 +1,33 @@
+{
+  "attempt_id": "attempt_001",
+  "best_ema_branch": {
+    "checkpoint_path": "artifacts/runs/ssl_ref/SSLREF_SWIN_B05_S01/attempt_001/checkpoints/best_ema_teacher.pth",
+    "checkpoint_sha256": "94e3265b6d7dafbd913df1904ff05bdf93614bc02a597b8c68a05f2eb79a4032",
+    "selected_update": 2064,
+    "selection_metric": "bbox_mAP_50_95",
+    "selection_model": "EMA_TEACHER",
+    "selection_split": "validation"
+  },
+  "global_protocol_path": "docs/contracts/B2_POSTHOC_EVALUATION_PROTOCOL_V1_1_LOCKED.json",
+  "global_protocol_sha256": "c77af783a436ca56fd839d608546143159229f27347bf4686fec559258d18ece",
+  "last_ema_branch": {
+    "checkpoint_path": "artifacts/runs/ssl_ref/SSLREF_SWIN_B05_S01/attempt_001/checkpoints/last_ema_teacher.pth",
+    "checkpoint_sha256": "04ae7e90ba6ad6cef70a947aa0ae00a14e41f9acf141f8b29342b70a19c8681f",
+    "fifo_snapshot_path": "artifacts/runs/ssl_ref/SSLREF_SWIN_B05_S01/attempt_001/method_evidence/b2_final_training_fifo.json",
+    "fifo_snapshot_sha256": "d4dc3920c54f3d0cc63175f573773690fb2a365ef01652dc964d0f0274c0f221",
+    "inference_batch_size": 1,
+    "logical_group_size": 4,
+    "rng_seed": 204886845
+  },
+  "matched_fp_calculation_authorized": false,
+  "protocol_id": "B2_POSTHOC_EVALUATION_PROTOCOL_V1_1",
+  "run_id": "SSLREF_SWIN_B05_S01",
+  "schema_version": "1.1.0",
+  "source_git_commit": "af64e8104c7d16514b78d5c64a2b4bb06042b4ee",
+  "status": "LOCKED",
+  "test_access_authorized": false,
+  "training_authorized": false,
+  "training_seed": 204886845,
+  "validation_manifest_sha256": "33064f47ba690be13e9d418d8ec5d4a6a2bec8482c24ea3eadf83fb33d01762a",
+  "validation_role": "VAL_DEV"
+}

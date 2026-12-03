@@ -43,6 +43,7 @@ pylibjpeg-openjpeg>=2.3
 
 # --- Detection metrics / annotations ---
 pycocotools>=2.0.7
+pyarrow>=14,<17
 
 # --- Visualization & reporting ---
 matplotlib>=3.7

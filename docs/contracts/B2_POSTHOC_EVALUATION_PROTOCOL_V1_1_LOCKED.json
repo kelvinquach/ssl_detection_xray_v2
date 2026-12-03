@@ -1,0 +1,83 @@
+{
+  "amendment_type": "CHECKPOINT_ROLE_SEPARATION",
+  "best_ema_branch": {
+    "checkpoint_reselection_during_posthoc": false,
+    "checkpoint_role": "BEST_EMA_TEACHER",
+    "fixed_operating_point": {
+      "category_aware": true,
+      "iou_match_threshold": 0.5,
+      "max_detections_per_image": 100,
+      "score_threshold": 0.5
+    },
+    "matched_fp_recall": {
+      "calculation_authorized": false,
+      "metric_definition_status": "OPEN_NOT_AUTHORIZED",
+      "prediction_retention_required": true,
+      "reason": "Matched-FP threshold/matching rule must be locked separately before calculation."
+    },
+    "purpose": [
+      "DETECTOR_PERFORMANCE_EVALUATION",
+      "FIXED_OPERATING_POINT_EVALUATION",
+      "PREDICTION_RETENTION_FOR_LATER_MATCHED_FP_ANALYSIS"
+    ],
+    "required_outputs": [
+      "evaluation/validation/best_teacher_predictions.json",
+      "evaluation/validation/operating_point_metrics.json"
+    ],
+    "selection_rule": "ARGMAX_VALIDATION_TEACHER_BBOX_MAP_50_95",
+    "validation_inference_only": true
+  },
+  "last_ema_branch": {
+    "checkpoint_role": "LAST_EMA_TEACHER",
+    "fifo_mutation": false,
+    "fifo_policy": "READ_ONLY_PER_RUN_FINAL_TRAINING_FIFO",
+    "group_size_basis": "CONTROLLED_AMENDMENT_PARITY_WITH_EFFECTIVE_UNLABELED_BATCH_4",
+    "inference_batch_size": 1,
+    "logical_group_size": 4,
+    "logical_grouping_rule": "CONSECUTIVE_FIXED_VALIDATION_ORDER",
+    "purpose": [
+      "B2_PSEUDO_LABEL_MECHANISM_EVALUATION",
+      "QPSEUDO",
+      "OFFLINE_B2_CANDIDATE_SELECTION",
+      "B3_REFERENCE_CANDIDATE_PREPARATION"
+    ],
+    "required_outputs": [
+      "pseudo/qpseudo_validation.json",
+      "pseudo/qpseudo_classwise.csv",
+      "pseudo/val_last_teacher_predictions.json",
+      "method_evidence/teacher_candidate_pool.parquet",
+      "method_evidence/b2_reference_selection.parquet"
+    ],
+    "rng_isolation": true,
+    "rng_seed_policy": "USE_RUN_TRAINING_SEED",
+    "selection_randomness": "NONE"
+  },
+  "prohibitions": [
+    "NO_TRAINING",
+    "NO_CHECKPOINT_RESELECTION",
+    "NO_FIFO_UPDATE",
+    "NO_TEST_ACCESS",
+    "NO_THRESHOLD_TUNING",
+    "NO_MATCHED_FP_CALCULATION_BEFORE_SEPARATE_PROTOCOL_LOCK",
+    "NO_USE_OF_ONLINE_TRAINING_CANDIDATES_AS_OFFLINE_REFERENCE"
+  ],
+  "protocol_id": "B2_POSTHOC_EVALUATION_PROTOCOL_V1_1",
+  "schema_version": "1.1.0",
+  "scientific_training_algorithm_change": false,
+  "source_git_commit": "af64e8104c7d16514b78d5c64a2b4bb06042b4ee",
+  "status": "LOCKED",
+  "supersedes": {
+    "path": "docs/contracts/B2_POSTHOC_EVALUATION_PROTOCOL_V1_0_LOCKED.json",
+    "protocol_id": "B2_POSTHOC_EVALUATION_PROTOCOL_V1_0",
+    "reason": "Separate LAST EMA pseudo-label evaluation from BEST EMA detector-performance evaluation.",
+    "sha256": "9687e3db1e67ec5bcb5f641538b538f60c0cc4d3c422512e97db23552823b5ad"
+  },
+  "test_access_authorized": false,
+  "training_reexecution_required": false,
+  "validation": {
+    "image_count": 734,
+    "image_order": "COCO_IMAGES_ARRAY_ORDER_FIXED",
+    "manifest_sha256": "33064f47ba690be13e9d418d8ec5d4a6a2bec8482c24ea3eadf83fb33d01762a",
+    "role": "VAL_DEV"
+  }
+}

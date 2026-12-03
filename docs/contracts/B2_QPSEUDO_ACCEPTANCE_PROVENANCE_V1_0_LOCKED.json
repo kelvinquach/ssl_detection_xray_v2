@@ -1,0 +1,47 @@
+{
+  "acceptance_semantics": {
+    "checkpoint_role": "LAST_EMA_TEACHER",
+    "classification_weight_used_for_AP": false,
+    "fifo_mode": "READ_ONLY_PER_RUN_FINAL_TRAINING_FIFO",
+    "fifo_mutation": false,
+    "initial_candidate_rule": "teacher_score > 0.50",
+    "qpseudo_set_definition": "B2 selected pseudo labels with non-zero positive RCNN classification supervision",
+    "selection_method": "B2_H_U_M2_Z2",
+    "validation_inference_batch_size": 1,
+    "validation_logical_group_size": 4,
+    "validation_role": "VAL_DEV_FOR_CURRENT_S01_RUNS"
+  },
+  "artifact_role": "B2_QPSEUDO_ACCEPTANCE_PROVENANCE",
+  "authoritative_algorithm_contract": {
+    "path": "docs/contracts/G4_4_B_FORMAL_ALGORITHM_MATHEMATICAL_CONTRACT_HANDOFF_V1_0_LOCKED_VI_MINING_AMENDMENT_TRACKED.md",
+    "sha256": "93f2d15b5c7d2c360b17e99d8caf1fdb0e022bef5a06a32f22bc9c8995ed4a13"
+  },
+  "executable_source_sha256": {
+    "src/evaluation/b2_grouped_selection.py": "6cc2db507ba0efd33afb82aa2838f4d6de11ecbe9617c149d766484e0892c3e0",
+    "src/evaluation/b2_grouped_validation_inference.py": "22b6f24f9ccbfbecf70bad83a3e2b2d3f9216d898245b0348aa59aff315ac4de",
+    "src/evaluation/b2_logical_batch_grouping.py": "3f98f0540751578c46dc723212d491ee580eaa46fb5d0d1dca1b6040852b9957",
+    "src/evaluation/b2_offline_candidate_extraction.py": "18ee8b48a9143d33250257d23bf24b46d4f2a81673e966de649fcb9adc39de55",
+    "src/evaluation/b2_offline_selection.py": "931df4267e3ee826eb1e32e34101efdf613cb025feb6208e50c3ad1a1aaa9405",
+    "src/evaluation/b2_qpseudo_predictions.py": "90bc57438dfdafc9ef5e49229d9a10a1db6fa1fd2c416152749dbad4f0ffa762",
+    "src/utils/ssl_non_vlm_refinement_policy.py": "bb1bb9d08f598d48bac4cd15e942327d3da860a65399ae5352e4b5dbefa5778c",
+    "src/utils/ssl_non_vlm_refinement_selection.py": "62dcb75c5a2b1adb4ee94cf6e82f44362a39593e2d7b55859ad46fa29934e61c"
+  },
+  "legacy_field_compatibility": {
+    "legacy_b1_config_reused": false,
+    "output_field": "pseudo_acceptance_config_sha256",
+    "reason": "B2 acceptance is implemented by the locked SSL + REF candidate selection sources rather than the historical B1 fixed-threshold acceptance config."
+  },
+  "manifest_id": "B2_QPSEUDO_ACCEPTANCE_PROVENANCE_V1_0",
+  "posthoc_evaluation_protocol": {
+    "path": "docs/contracts/B2_POSTHOC_EVALUATION_PROTOCOL_V1_1_LOCKED.json",
+    "protocol_id": "B2_POSTHOC_EVALUATION_PROTOCOL_V1_1",
+    "sha256": "c77af783a436ca56fd839d608546143159229f27347bf4686fec559258d18ece"
+  },
+  "purpose": "Provide the provenance hash required by the historical Q_pseudo output schema for SSL + REF without reusing the legacy B1 acceptance configuration.",
+  "schema_version": "1.0.0",
+  "scientific_algorithm_change": false,
+  "source_git_commit": "af64e8104c7d16514b78d5c64a2b4bb06042b4ee",
+  "status": "LOCKED",
+  "test_access_authorized": false,
+  "training_reexecution_required": false
+}

@@ -8,6 +8,7 @@ import os
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
@@ -130,7 +131,22 @@ def _run(args: list[str], description: str) -> subprocess.CompletedProcess[str]:
 def validate_backup_runtime(repo_root: Path) -> dict[str, str]:
     """Require post-S1 backup evidence plus live Drive accessibility."""
     repo_root = Path(repo_root).resolve()
-    paths = [repo_root / STORAGE_ENV, repo_root / CHECKSUM_ENV, repo_root / RESTORE_ENV]
+
+    # Canonical Vast runtime/backup evidence is stored at:
+    # /workspace/ssod/artifacts/preflight/environment
+    # while the git repository is:
+    # /workspace/ssod/project
+    ssod_root = (
+        repo_root.parent
+        if repo_root.name == "project"
+        else repo_root
+    )
+
+    paths = [
+        ssod_root / STORAGE_ENV,
+        ssod_root / CHECKSUM_ENV,
+        ssod_root / RESTORE_ENV,
+    ]
     missing = [str(path) for path in paths if not path.is_file()]
     if missing:
         raise BackupRuntimeError(
@@ -210,22 +226,237 @@ def validate_backup_runtime(repo_root: Path) -> dict[str, str]:
     }
 
 
+
+SSL_REF_TRANSACTION_ARCHIVE = (
+    "method_evidence/b2_batch_transactions.tar"
+)
+
+
+def _build_ssl_ref_transaction_archive(
+    transaction_dir: Path,
+    archive_path: Path,
+) -> int:
+    """Build deterministic tar for SSL+REF batch transactions."""
+
+    transaction_dir = Path(transaction_dir)
+    archive_path = Path(archive_path)
+
+    if not transaction_dir.is_dir():
+        return 0
+
+    paths = sorted(
+        transaction_dir.rglob("*.json")
+    )
+
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise BackupRuntimeError(
+                "Invalid SSL_REF transaction evidence path: "
+                + str(path)
+            )
+
+    if not paths:
+        return 0
+
+    archive_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    if archive_path.exists():
+        archive_path.unlink()
+
+    with tarfile.open(
+        archive_path,
+        mode="w",
+        format=tarfile.USTAR_FORMAT,
+    ) as archive:
+
+        for path in paths:
+            relative = (
+                path.relative_to(transaction_dir)
+                .as_posix()
+            )
+
+            relative_path = Path(relative)
+
+            if (
+                relative_path.is_absolute()
+                or ".." in relative_path.parts
+                or relative_path.suffix != ".json"
+            ):
+                raise BackupRuntimeError(
+                    "Unsafe SSL_REF transaction archive path: "
+                    + relative
+                )
+
+            info = tarfile.TarInfo(
+                name=relative,
+            )
+
+            info.size = path.stat().st_size
+            info.mode = 0o644
+            info.mtime = 0
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+
+            with path.open("rb") as handle:
+                archive.addfile(
+                    info,
+                    fileobj=handle,
+                )
+
+    return len(paths)
+
+
+def _restore_ssl_ref_transaction_archive(
+    archive_path: Path,
+    transaction_dir: Path,
+) -> int:
+    """Restore verified SSL+REF transaction files from one tar."""
+
+    archive_path = Path(archive_path)
+    transaction_dir = Path(transaction_dir)
+
+    if not archive_path.is_file():
+        raise BackupRuntimeError(
+            "SSL_REF transaction archive missing: "
+            + str(archive_path)
+        )
+
+    if transaction_dir.exists():
+        if any(transaction_dir.iterdir()):
+            raise BackupRuntimeError(
+                "SSL_REF transaction recovery destination "
+                "is not empty: "
+                + str(transaction_dir)
+            )
+
+        transaction_dir.rmdir()
+
+    temporary_dir = transaction_dir.with_name(
+        transaction_dir.name + ".recovery_tmp"
+    )
+
+    if temporary_dir.exists():
+        shutil.rmtree(temporary_dir)
+
+    temporary_dir.mkdir(
+        parents=True,
+        exist_ok=False,
+    )
+
+    restored = 0
+    seen: set[str] = set()
+
+    try:
+        with tarfile.open(
+            archive_path,
+            mode="r",
+        ) as archive:
+
+            members = archive.getmembers()
+
+            if not members:
+                raise BackupRuntimeError(
+                    "SSL_REF transaction archive is empty."
+                )
+
+            for member in members:
+                relative = Path(member.name)
+
+                if (
+                    not member.isfile()
+                    or relative.is_absolute()
+                    or ".." in relative.parts
+                    or relative.suffix != ".json"
+                ):
+                    raise BackupRuntimeError(
+                        "Unsafe SSL_REF transaction archive member: "
+                        + member.name
+                    )
+
+                relative_text = relative.as_posix()
+
+                if relative_text in seen:
+                    raise BackupRuntimeError(
+                        "Duplicate SSL_REF transaction archive member: "
+                        + relative_text
+                    )
+
+                seen.add(relative_text)
+
+                source = archive.extractfile(member)
+
+                if source is None:
+                    raise BackupRuntimeError(
+                        "Cannot read SSL_REF transaction archive member: "
+                        + relative_text
+                    )
+
+                destination = (
+                    temporary_dir
+                    / relative
+                )
+
+                destination.parent.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
+
+                with destination.open("wb") as output:
+                    shutil.copyfileobj(
+                        source,
+                        output,
+                    )
+
+                restored += 1
+
+        os.replace(
+            temporary_dir,
+            transaction_dir,
+        )
+
+    except Exception:
+        if temporary_dir.exists():
+            shutil.rmtree(
+                temporary_dir
+            )
+
+        raise
+
+    return restored
+
+
 class ActiveBackupManager:
     """Periodic 15-minute and event-triggered per-attempt backup manager."""
 
-    def __init__(self, repo_root: Path, attempt_dir: Path) -> None:
+    def __init__(
+        self,
+        repo_root: Path,
+        attempt_dir: Path,
+        namespace: str = "official",
+    ) -> None:
         self.repo_root = Path(repo_root).resolve()
         self.attempt_dir = Path(attempt_dir).resolve()
+        self.namespace = str(namespace).strip()
+
+        if self.namespace not in {"official", "ssl_ref"}:
+            raise BackupRuntimeError(
+                f"Unsupported backup namespace: {self.namespace!r}"
+            )
         try:
             relative = self.attempt_dir.relative_to(self.repo_root)
         except ValueError as exc:
             raise BackupRuntimeError("attempt_dir must be inside repo_root.") from exc
 
-        prefix = Path("artifacts/runs/official")
+        prefix = Path("artifacts/runs") / self.namespace
         if relative.parts[: len(prefix.parts)] != prefix.parts:
-            raise BackupRuntimeError("Active backup requires an official attempt path.")
+            raise BackupRuntimeError("Active backup attempt path does not match requested namespace.")
         if len(relative.parts) != len(prefix.parts) + 2:
-            raise BackupRuntimeError("Official attempt path must end in run_id/attempt_id.")
+            raise BackupRuntimeError("Backup attempt path must end in run_id/attempt_id.")
 
         self.run_id = relative.parts[-2]
         self.attempt_id = relative.parts[-1]
@@ -468,12 +699,70 @@ class ActiveBackupManager:
         return result
 
     def _existing_files(self) -> list[tuple[str, Path]]:
-        candidates = set(BASE_PATHS) | self._required_from_artifact_manifest()
-        candidates.discard("backup_sync_manifest.json")
+        candidates = (
+            set(BASE_PATHS)
+            | self._required_from_artifact_manifest()
+        )
+
+        candidates.discard(
+            "backup_sync_manifest.json"
+        )
+
+        # SSL + REF adds transactional method evidence that is required
+        # for exact audit and same-attempt recovery. Do not change the
+        # Official or S9.11 ablation discovery semantics.
+        if (
+            getattr(
+                self,
+                "namespace",
+                "official",
+            )
+            == "ssl_ref"
+        ):
+            candidates.update({
+                "method_evidence/"
+                "b2_training_batch_audit.jsonl",
+
+                "method_evidence/"
+                "b2_online_candidate_evidence.jsonl",
+
+                "method_evidence/"
+                "b2_final_training_fifo.json",
+
+                "method_evidence/"
+                "online_training_evidence_closure.json",
+
+                "method_evidence/"
+                "b2_reference_selection.parquet",
+
+                "method_evidence/"
+                "teacher_candidate_pool.parquet",
+
+                "evaluation/validation/best_teacher_predictions.json",
+                "evaluation/validation/operating_point_metrics.json",
+            })
+
+            candidates = {
+                relative
+                for relative in candidates
+                if not relative.startswith(
+                    "method_evidence/b2_batch_transactions/"
+                )
+            }
+
         return [
-            (rel, self.attempt_dir / rel)
-            for rel in sorted(candidates)
-            if (self.attempt_dir / rel).is_file()
+            (
+                relative,
+                self.attempt_dir
+                / relative,
+            )
+            for relative in sorted(
+                candidates
+            )
+            if (
+                self.attempt_dir
+                / relative
+            ).is_file()
         ]
 
     def _snapshot(self, source: Path) -> tuple[Path, int, str]:
@@ -492,6 +781,52 @@ class ActiveBackupManager:
 
     def _remote(self, relative: str) -> str:
         return self.remote_root + "/" + relative.replace("\\", "/")
+
+    def _sync_ssl_ref_transaction_archive(self) -> None:
+        if self.namespace != "ssl_ref":
+            return
+
+        transaction_dir = (
+            self.attempt_dir
+            / "method_evidence"
+            / "b2_batch_transactions"
+        )
+
+        temp_dir = (
+            self.attempt_dir
+            / ".backup_tmp"
+        )
+
+        temp_dir.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        archive_path = (
+            temp_dir
+            / "ssl_ref_batch_transactions.tar"
+        )
+
+        count = _build_ssl_ref_transaction_archive(
+            transaction_dir,
+            archive_path,
+        )
+
+        if count == 0:
+            if archive_path.exists():
+                archive_path.unlink()
+
+            return
+
+        try:
+            self._copy_verify(
+                SSL_REF_TRANSACTION_ARCHIVE,
+                archive_path,
+            )
+        finally:
+            if archive_path.exists():
+                archive_path.unlink()
+
 
     def _copy_verify(self, relative: str, source: Path) -> dict[str, Any]:
         snapshot, size_bytes, sha256 = self._snapshot(source)
@@ -686,6 +1021,9 @@ class ActiveBackupManager:
                 self._copy_verify_logical_run_status()
                 for relative, source in self._existing_files():
                     self._copy_verify(relative, source)
+
+                self._sync_ssl_ref_transaction_archive()
+
                 self._update_recovery_point()
                 self._last_success = _utc_now()
                 self._write_verify_manifest(reason)
@@ -768,7 +1106,7 @@ class ActiveBackupManager:
     def start(self) -> None:
         if self._thread is not None:
             raise BackupRuntimeError("Active backup worker already started.")
-        self.sync("official_attempt_start", raise_on_error=True)
+        self.sync(f"{self.namespace}_attempt_start", raise_on_error=True)
         self._last_periodic = time.monotonic()
         self._thread = threading.Thread(
             target=self._loop,
@@ -889,11 +1227,19 @@ def recover_official_attempt(
     repo_root: Path,
     run_id: str,
     attempt_id: str,
+    namespace: str = "official",
 ) -> dict[str, Any]:
-    """Rehydrate one same-attempt official run from verified durable backup."""
+    """Rehydrate one same-attempt run from verified durable backup."""
     repo_root = Path(repo_root).resolve()
     run_id = str(run_id).strip()
     attempt_id = str(attempt_id).strip()
+    namespace = str(namespace).strip()
+
+    if namespace not in {"official", "ssl_ref"}:
+        raise BackupRuntimeError(
+            f"Unsupported recovery namespace: {namespace!r}"
+        )
+
     if not run_id or not attempt_id:
         raise BackupRuntimeError("run_id and attempt_id are required.")
 
@@ -901,7 +1247,7 @@ def recover_official_attempt(
         repo_root
         / "artifacts"
         / "runs"
-        / "official"
+        / namespace
         / run_id
         / attempt_id
     ).resolve()
@@ -920,7 +1266,7 @@ def recover_official_attempt(
 
     runtime = validate_backup_runtime(repo_root)
     relative_attempt = (
-        Path("artifacts/runs/official") / run_id / attempt_id
+        Path("artifacts/runs") / namespace / run_id / attempt_id
     )
     remote_root = (
         runtime["backup_root"]
@@ -1010,7 +1356,7 @@ def recover_official_attempt(
             repo_root
             / "artifacts"
             / "runs"
-            / "official"
+            / namespace
             / run_id
             / "logical_run_status.json"
         )
@@ -1126,6 +1472,28 @@ def recover_official_attempt(
                     expected_size=int(item["size_bytes"]),
                     expected_sha256=str(item["sha256"]),
                 )
+
+            transaction_archive_path = (
+                attempt_dir
+                / SSL_REF_TRANSACTION_ARCHIVE
+            )
+
+            if (
+                namespace == "ssl_ref"
+                and transaction_archive_path.is_file()
+            ):
+                transaction_dir = (
+                    attempt_dir
+                    / "method_evidence"
+                    / "b2_batch_transactions"
+                )
+
+                _restore_ssl_ref_transaction_archive(
+                    transaction_archive_path,
+                    transaction_dir,
+                )
+
+                transaction_archive_path.unlink()
 
             index_path = attempt_dir / index_rel
             latest_path = attempt_dir / latest_rel
