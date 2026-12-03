@@ -15,7 +15,7 @@ ROSTER_SHA = "525fe5f8e425c2510fd150b8429de9a298fcc0cf66699609ed8cfa3869cac832"
 IMAGES_SHA = "5468a195ce500289620cda2fc358b7013c71da7c260bf4e9eece64ba9a404dc8"
 DEV_CANDIDATES_SHA = "f4a256a7bb2dadcb11d8413d96f2d4eecea7cb1c8405e587e515298bdc6f3eaf"
 HELPERS = {
-    "extract_b3_u_restart_val_dev.py": "96553256d7c26d3906bbd20006965d0f502e5553e6b9b93e2e3fc56b17c35835",
+    "extract_b3_u_restart_val_dev.py": "05be9697dd227c838041956e7b2500f5038894c957e433b00083dacfbde22a11",
     "replay_b3_u_restart_val_dev.py": "3f3400aa1beea24d1974f33034d26db7836c59d6dabc8f12b8dbb2b034f26466",
     "audit_b3_u_expanded_coverage.py": "a5d49b13d7bb33b29e1287e4dac36db9a2d6395d25560f9ef8293ed5bef7b07a",
     "freeze_b3_u_oracle_val_dev.py": "5aabf3154f16383b326052fd08e28aaf554837f7b86aedbf8176713cb235cb79",
